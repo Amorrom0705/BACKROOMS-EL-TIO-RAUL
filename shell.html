@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#000"><title>Backrooms: El tío Raúl</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;max-width:100vw;max-height:100vh;aspect-ratio:8/5;width:min(100vw,160vh);height:auto;background:#000;cursor:none}
+html,body{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.tb{position:fixed;z-index:5;display:none;background:rgba(0,0,0,.45);color:#f3e9a0;border:2px solid rgba(243,233,160,.7);border-radius:12px;font:bold 15px sans-serif;padding:10px 14px}
+body.touch .tb{display:block}
+#joy{position:fixed;z-index:4;width:110px;height:110px;margin:-55px 0 0 -55px;border:3px solid rgba(243,233,160,.55);border-radius:50%;display:none;pointer-events:none}
+#knob{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:rgba(243,233,160,.6)}
+#err{position:fixed;top:8px;left:8px;color:#f88;font:14px monospace}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="480" height="300"></canvas></div>
+<div id="err"></div>
+<div id="joy"><div id="knob"></div></div>
+<button class="tb" id="bp" style="left:10px;top:10px">&#9208; PAUSA</button>
+<button class="tb" id="bm" style="left:10px;top:60px">MAPA</button>
+<button class="tb" id="bf" style="right:10px;bottom:10px">&#9974;</button>
+<script>
+(async()=>{
+const W=480,H=300,SR=44100;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const b64="__WASM__";
+const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+const f=Math.fround;
+const imp={env:{sinf:x=>f(Math.sin(x)),cosf:x=>f(Math.cos(x)),expf:x=>f(Math.exp(x)),powf:(a,b)=>f(Math.pow(a,b)),tanhf:x=>f(Math.tanh(x))}};
+let X;
+try{ X=(await WebAssembly.instantiate(bin,imp)).instance.exports; }
+catch(e){ document.getElementById('err').textContent='Error cargando WebAssembly: '+e; return; }
+const mem=X.memory;
+X.web_init((Date.now()^(Math.random()*4294967296))>>>0);
+const ST={TITLE:0,PLAY:1,PAUSE:2,DEAD:3,WIN:4};
+const KEYS={KeyW:1,KeyA:2,KeyS:3,KeyD:4,ArrowUp:5,ArrowDown:6,ArrowLeft:7,ArrowRight:8,ShiftLeft:9,ShiftRight:9,Enter:10,NumpadEnter:10,Space:11,KeyM:13,KeyR:15};
+const isTouch=matchMedia('(pointer:coarse)').matches||('ontouchstart' in window);
+const locked=()=>document.pointerLockElement===cv;
+const lock=()=>{ try{ const p=cv.requestPointerLock(); if(p&&p.catch)p.catch(()=>{}); }catch(e){} };
+// audio
+let ac=null,sp=null;
+function initAudio(){
+  if(ac){ if(ac.state==='suspended')ac.resume(); return; }
+  try{
+    ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:SR});
+    sp=ac.createScriptProcessor(1024,0,2);
+    sp.onaudioprocess=e=>{
+      const n=e.outputBuffer.length, ptr=X.web_audio(n);
+      const a=new Float32Array(mem.buffer,ptr,n*2), l=e.outputBuffer.getChannelData(0), r=e.outputBuffer.getChannelData(1);
+      for(let i=0;i<n;i++){l[i]=a[i*2];r[i]=a[i*2+1];}
+    };
+    sp.connect(ac.destination);
+  }catch(e){}
+}
+function sync(){ if(!(matchMedia('(pointer:coarse)').matches) && X.web_state()===ST.PLAY && !locked()) lock(); }
+addEventListener('keydown',e=>{
+  if(e.code==='KeyF'&&!e.repeat){ if(document.fullscreenElement)document.exitFullscreen(); else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{}); return; }
+  const k=KEYS[e.code]; if(k){ e.preventDefault(); initAudio(); if(!e.repeat){ X.web_key(k,1); sync(); } }
+  if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
+});
+addEventListener('keyup',e=>{ const k=KEYS[e.code]; if(k){ e.preventDefault(); X.web_key(k,0); } });
+cv.addEventListener('mousedown',e=>{ if(isTouch)return;
+  initAudio();
+  const s=X.web_state();
+  if(s===ST.PAUSE){ X.web_resume(); lock(); }
+  else { X.web_click(); sync(); }
+});
+addEventListener('mousemove',e=>{ if(locked()) X.web_mouse(Math.max(-150,Math.min(150,e.movementX)),Math.max(-150,Math.min(150,e.movementY))); });
+document.addEventListener('pointerlockchange',()=>{ if(!locked()&&!isTouch) X.web_pause(); });
+addEventListener('blur',()=>{ if(!isTouch) X.web_pause(); if(locked())document.exitPointerLock(); });
+
+// ---- controles tactiles ----
+if(isTouch){
+  document.body.classList.add('touch');
+  const joy=document.getElementById('joy'),knob=document.getElementById('knob');
+  let jid=null,jx=0,jy=0,lid=null,lx=0,ly=0; const held={1:0,2:0,3:0,4:0,9:0};
+  const setk=(c,v)=>{ if(held[c]!==v){held[c]=v;X.web_key(c,v);} };
+  const releaseAll=()=>{ for(const c in held)setk(+c,0); };
+  const btn=(id,fn)=>document.getElementById(id).addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();initAudio();fn();},{passive:false});
+  btn('bp',()=>{ if(X.web_state()===ST.PLAY){releaseAll();X.web_pause();} else if(X.web_state()===ST.PAUSE)X.web_resume(); });
+  btn('bm',()=>X.web_key(13,1));
+  btn('bf',()=>{ if(document.fullscreenElement)document.exitFullscreen(); else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})).catch(()=>{}); });
+  addEventListener('touchstart',e=>{
+    e.preventDefault(); initAudio();
+    for(const t of e.changedTouches){
+      const s=X.web_state();
+      if(s!==ST.PLAY){ if(s===ST.PAUSE)X.web_resume(); else X.web_click(); continue; }
+      if(t.clientX<innerWidth*0.45 && jid===null){ jid=t.identifier;jx=t.clientX;jy=t.clientY; joy.style.display='block';joy.style.left=jx+'px';joy.style.top=jy+'px';knob.style.transform='translate(0,0)'; }
+      else if(lid===null){ lid=t.identifier;lx=t.clientX;ly=t.clientY; }
+    }
+  },{passive:false});
+  addEventListener('touchmove',e=>{
+    e.preventDefault();
+    for(const t of e.changedTouches){
+      if(t.identifier===jid){
+        let dx=t.clientX-jx,dy=t.clientY-jy; const l=Math.hypot(dx,dy),m=50; if(l>m){dx=dx/l*m;dy=dy/l*m;}
+        knob.style.transform=`translate(${dx}px,${dy}px)`;
+        setk(1,dy<-12?1:0); setk(3,dy>12?1:0); setk(2,dx<-14?1:0); setk(4,dx>14?1:0); setk(9,dy<-46?1:0);
+      } else if(t.identifier===lid){
+        X.web_mouse((t.clientX-lx)*1.7,(t.clientY-ly)*1.7); lx=t.clientX;ly=t.clientY;
+      }
+    }
+  },{passive:false});
+  const end=e=>{ for(const t of e.changedTouches){
+    if(t.identifier===jid){jid=null;joy.style.display='none';releaseAll();}
+    if(t.identifier===lid)lid=null; } };
+  addEventListener('touchend',end);addEventListener('touchcancel',end);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden){releaseAll();X.web_pause();} });
+}
+// bucle
+let last=performance.now();
+function loop(t){
+  let dt=(t-last)/1000; last=t;
+  const ptr=X.web_frame(dt);
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(mem.buffer,ptr,W*H*4),W,H),0,0);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__X=X;
+})();
+</script></body></html>

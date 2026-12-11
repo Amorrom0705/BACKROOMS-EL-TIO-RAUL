@@ -1,0 +1,16 @@
+BACKROOMS: EL TIO RAUL
+======================
+Ejecutar:   chmod +x backrooms.x86_64 && ./backrooms.x86_64
+Compilar:   make        (necesita gcc y las cabeceras libx11-dev)
+
+Requisitos: Linux x86_64 con X11 (o XWayland) y glibc 2.35 o superior.
+Sonido:     automatico via PulseAudio/PipeWire o ALSA. Sin sonido: BACKROOMS_MUTE=1 ./backrooms.x86_64
+
+Controles
+  WASD / flechas ... moverse        Raton ... mirar
+  Mayus ............ correr (gasta resistencia, Raul te oye)
+  M ................ mapa          ESC ... pausa        F11 ... pantalla completa
+  R ................ reintentar (tras morir o ganar, mapa nuevo cada vez)
+
+Objetivo: encuentra las 3 botellas de agua de almendra para abrir la puerta de salida.
+Tio Raul te oye si corres y te ve si hay linea de vision. Si te pierde, te busca por la zona.
